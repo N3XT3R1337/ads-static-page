@@ -5,7 +5,7 @@
    ============================================================ */
 
 .ads-page {
-  --px: var(--dpx, calc(var(--fvw, 1vw) / 19.2));
+  --px: calc(1vw / 19.2);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   --c-text: #62560e;
@@ -771,7 +771,7 @@ body:has(#adsTable) #zoomFrame {
 /* Серая подсказка из макета Figma (ТЗ п.4): фон #EAEAEA, отступы 9×20px, max 600px */
 .ads-tip,
 .ads-page-tip {
-  --px: var(--dpx, calc(var(--fvw, 1vw) / 19.2));
+  --px: calc(1vw / 19.2);
   position: absolute;
   z-index: 10000;
   box-sizing: border-box;
@@ -796,7 +796,7 @@ body:has(#adsTable) #zoomFrame {
 
 /* Подсказка (legacy alias) */
 .ads-tooltip {
-  --px: var(--dpx, calc(var(--fvw, 1vw) / 19.2));
+  --px: calc(1vw / 19.2);
   position: absolute;
   z-index: 10000;
   max-width: calc(600 * var(--px));
@@ -1151,7 +1151,10 @@ body.ads-col-resizing * {
   line-height: calc(29 * var(--px));
 }
 .ads-th-text .svg-label {
-  display: none !important;
+  display: block !important;
+  pointer-events: none;
+  max-width: 100%;
+  margin-right: auto;
 }
 /* col-vacancy: выравнивание заголовков с соседними колонками */
 .ads-table th.col-vacancy .ads-th-line:nth-child(1) .ads-th-last-row {

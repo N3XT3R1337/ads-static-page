@@ -278,34 +278,7 @@ function getLayoutViewportWidth() {
   return raw * getBrowserZoomScale();
 }
 
-function applyBrowserZoomNeutralizer() {
-  const frame = document.getElementById("zoomFrame");
-  const browserZoom = getBrowserZoomScale();
-  const root = document.documentElement;
-
-  if (!frame) return;
-
-  if (Math.abs(browserZoom - 1) < 0.008) {
-    frame.style.removeProperty("zoom");
-    frame.style.removeProperty("transform");
-    frame.style.removeProperty("width");
-    frame.style.removeProperty("min-height");
-    root.classList.remove("is-browser-zoom-neutralized");
-    root.style.removeProperty("--browser-zoom");
-    root.style.removeProperty("--browser-zoom-inv");
-    captureZoomLayoutReference(true);
-    return;
-  }
-
-  const inv = (1 / browserZoom).toFixed(6);
-  frame.style.zoom = inv;
-  frame.style.removeProperty("transform");
-  frame.style.removeProperty("width");
-  frame.style.removeProperty("min-height");
-  root.classList.add("is-browser-zoom-neutralized");
-  root.style.setProperty("--browser-zoom", browserZoom.toFixed(6));
-  root.style.setProperty("--browser-zoom-inv", inv);
-}
+/* REMOVED: applyBrowserZoomNeutralizer function. This is dead code — getBrowserZoomScale always returns 1, so the function never sets frame.style.zoom. All callers removed. */
 
 function getCurrentPageScale() {
   const value = parseFloat(
@@ -316,19 +289,7 @@ function getCurrentPageScale() {
     : getLayoutViewportWidth() / DESIGN_VIEWPORT_WIDTH;
 }
 
-function getDevicePixelScale() {
-  const deviceScale =
-    Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
-      ? window.devicePixelRatio
-      : 1;
-  const visualScale =
-    window.visualViewport &&
-    Number.isFinite(window.visualViewport.scale) &&
-    window.visualViewport.scale > 0
-      ? window.visualViewport.scale
-      : 1;
-  return Math.max(1, deviceScale * visualScale);
-}
+/* REMOVED: getDevicePixelScale function. This is dead code — only called by isNormalBrowserZoomActive which is also dead (never called). */
 
 const DEFAULT_DATE_FROM = "12.05.2023";
 
@@ -1129,7 +1090,7 @@ function splitTextIntoLines(text, maxChars) {
 const bitmapTextMaskCache = new Map();
 let bitmapTextMaskCounter = 0;
 let bitmapTextFontVersion = 0;
-let textRenderMode = "bitmap";
+let textRenderMode = "vector";
 let textRenderModeVersion = 0;
 let viewportTextVersion = 0;
 let lastViewportTextSignature = "";
@@ -1183,11 +1144,7 @@ function getNormalBrowserZoomRatio() {
   return DESIGN_VIEWPORT_WIDTH / raw;
 }
 
-function isNormalBrowserZoomActive() {
-  const ratio = getNormalBrowserZoomRatio();
-  const currentScale = getDevicePixelScale();
-  return Math.abs(ratio - 1) > 0.015 || currentScale >= 3;
-}
+/* REMOVED: isNormalBrowserZoomActive function. This is dead code — never called anywhere. Depends on removed getDevicePixelScale. */
 
 function getBitmapTextScale() {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -1334,7 +1291,6 @@ function applyFormControlVerticalCssVars(root) {
 window.getFormControlVerticalLayout = getFormControlVerticalLayout;
 window.applyFormControlVerticalCssVars = applyFormControlVerticalCssVars;
 window.getBrowserZoomScale = getBrowserZoomScale;
-window.applyBrowserZoomNeutralizer = applyBrowserZoomNeutralizer;
 window.markViewportChanging = markViewportChanging;
 window.getFormControlSearchMode = function (key) {
   return key === "phone" || key === "salary" ? "cap" : "lowercase";
@@ -1943,7 +1899,7 @@ function updateFilePathCaret(input, maxTextWidthOverride) {
 
 function pxToVw(px) {
   return (
-    "calc(var(--dpx) * " +
+    "calc(var(--dpx, calc(1vw / 19.2)) * " +
     Number(px)
       .toFixed(5)
       .replace(/\.?0+$/, "") +
@@ -2018,7 +1974,7 @@ function getSvgTextZoomFactor() {
 }
 
 function updateSvgTextZoomCompensation() {
-  const nextMode = "bitmap";
+  const nextMode = "vector";
   const changed = nextMode !== textRenderMode;
 
   if (changed) {
@@ -2043,8 +1999,6 @@ function updateZoomAwareLines() {
   const dotStep = dotSize + zoomSafeLine * underlineScreenGapPx;
   const checkboxFillLine = pageScale * 6;
   const nextVars = {
-    "--page-scale": pageScale.toFixed(6),
-    "--dpx": pageScale.toFixed(6) + "px",
     "--ui-half-line": (pageScale * 0.5).toFixed(6) + "px",
     "--ui-hairline": pageScale.toFixed(6) + "px",
     "--ui-control-line": (pageScale * 0.5).toFixed(6) + "px",
@@ -2154,7 +2108,6 @@ function syncViewportMetrics() {
   }
 
   captureZoomLayoutReference(false);
-  applyBrowserZoomNeutralizer();
 
   if (typeof window.syncDesignViewportUnit === "function") {
     window.syncDesignViewportUnit();
@@ -7233,7 +7186,6 @@ function bindBitmapTextFontRefresh() {
 
 document.addEventListener("DOMContentLoaded", function () {
   captureZoomLayoutReference(true);
-  applyBrowserZoomNeutralizer();
   if (typeof window.syncDesignViewportUnit === "function") {
     window.syncDesignViewportUnit();
   }

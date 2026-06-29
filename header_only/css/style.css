@@ -114,6 +114,10 @@
     font-display: block;
 }
 
+:root {
+    --fvw: 1vw;
+}
+
 [class^="vi-"], [class*=" vi-"] {
     font-family: 'vsevn-icons' !important;
     font-style: normal;
