@@ -869,8 +869,19 @@ body:has(#adsTable) #zoomFrame {
   border-color: var(--c-link);
 }
 .ads-radio.is-active .ads-radio-dot {
-  border-width: calc(9 * var(--px));
+  /* Кольцо рисуем радиальным градиентом, а не толстой border-width: тонкая
+     рамка 9*px при дробных px округлялась в разную толщину на каждом масштабе
+     (особенно в Firefox) — «радиобаттон изменялся». Градиент масштабируется
+     гладко, без целочисленного округления бордера. Белый центр Ø10*px
+     (радиус 5*px) = как было при border-box border-width:9. */
   border-color: var(--c-link);
+  background: radial-gradient(
+    circle at center,
+    #fff 0,
+    #fff calc(5 * var(--px)),
+    var(--c-link) calc(5 * var(--px)),
+    var(--c-link) 100%
+  );
 }
 .ads-radio-text {
   font-size: calc(21.6 * var(--px));
@@ -1114,8 +1125,26 @@ body.ads-col-resizing * {
   align-items: center;
 }
 .ads-th-line.is-wrapped-sort {
-  display: block;
-  align-items: stretch;
+  /* Стек «голова + последняя строка» строго колонкой: высоты боксов
+     складываются без вмешательства strut/базовой линии родителя, поэтому
+     2-я визуальная строка всегда ровно под 1-й (шаг = одна строка 29*px)
+     на любом масштабе. row-gap:0 — иначе горизонтальный gap .ads-th-line
+     (4*px) превращается в вертикальный зазор между строками. */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  row-gap: 0;
+}
+/* Каждая визуальная строка — ровно один line-step (29*px). min-height:0
+   снимает flex-min-content (иначе SVG-бокс 29.2*px завышает строку);
+   overflow:hidden обрезает симметричный 0.x*px запас SVG, не задевая глиф. */
+.ads-th-line.is-wrapped-sort > .ads-th-text,
+.ads-th-line.is-wrapped-sort > .ads-th-last-row {
+  flex: 0 0 calc(29 * var(--px));
+  height: calc(29 * var(--px));
+  min-height: 0;
+  overflow: hidden;
 }
 .ads-th-last-row {
   display: inline-flex;
@@ -1124,6 +1153,9 @@ body.ads-col-resizing * {
   height: calc(29 * var(--px));
   line-height: calc(29 * var(--px));
   white-space: nowrap;
+}
+.ads-th-line.is-wrapped-sort > .ads-th-last-row {
+  display: flex;
 }
 .ads-th-line.is-wrapped-sort .ads-sort-btn {
   margin-left: 0;
@@ -1156,14 +1188,9 @@ body.ads-col-resizing * {
   max-width: 100%;
   margin-right: auto;
 }
-/* col-vacancy: выравнивание заголовков с соседними колонками */
-.ads-table th.col-vacancy .ads-th-line:nth-child(1) .ads-th-last-row {
-  transform: translateY(calc(-2 * var(--px)));
-}
-.ads-table th.col-vacancy .ads-th-line:nth-child(2) > .ads-th-text,
-.ads-table th.col-vacancy .ads-th-line:nth-child(2) .ads-th-last-row {
-  transform: translateY(calc(-1 * var(--px)));
-}
+/* col-vacancy: при колоночной раскладке (29*px на строку) 4 визуальные строки
+   ложатся на 6/35/64/93*px и сами совпадают с соседними колонками — прежние
+   пиксельные translateY-компенсации больше не нужны (они ломали ровный шаг). */
 .ads-search-ph svg {
   display: block;
   position: absolute;
