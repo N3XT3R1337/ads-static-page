@@ -2117,19 +2117,36 @@ function syncViewportMetrics() {
   const viewportChanged = viewportSignature !== lastViewportTextSignature;
   if (viewportChanged) {
     lastViewportTextSignature = viewportSignature;
-    viewportTextVersion += 1;
+    // НЕ бампим viewportTextVersion. В чистом векторном (SVG) режиме vw-размерный
+    // текст масштабируется силами CSS, поэтому ключ рендера НЕ должен зависеть от
+    // вьюпорта — иначе зум/resize инвалидировал бы все ключи и форсировал полную
+    // ре-векторизацию (лаг 1-2 c). Версия нужна была только растровому режиму.
   }
 
   const textRenderModeChanged = updateZoomAwareLines();
-  const needStaticRefresh = textRenderModeChanged || viewportChanged;
 
-  if (needStaticRefresh) {
-    if (viewportChanged && !textRenderModeChanged) {
-      invalidateRenderedStaticText(document);
-    }
+  if (textRenderModeChanged) {
+    // Текст-движок переключился (vector<->bitmap): нужна полная перерисовка.
     renderStaticText();
     if (dateCalendarState.field) renderDateCalendar();
+  } else if (viewportChanged) {
+    // Чистое изменение вьюпорта (зум/resize) в векторном режиме: уже
+    // отрисованный vw-размерный SVG-текст масштабируется силами CSS, поэтому
+    // ре-векторизация НЕ нужна. Раньше здесь делался
+    // invalidateRenderedStaticText(document)+renderStaticText(), что стирало ~727
+    // SVG-меток и перестраивало их с нуля (лаг 1-2 c и моргание при быстром
+    // зуме). Обновляем только реально зависящие от вьюпорта мелочи; счётчик
+    // строчных боксов форм-контролов считается в design-px (зум-инвариантен),
+    // но дёшев и идемпотентен.
+    if (
+      document.getElementById("adsTable") &&
+      typeof applyFormControlVerticalCssVars === "function"
+    ) {
+      applyFormControlVerticalCssVars(document.querySelector(".ads-page"));
+    }
+    if (dateCalendarState.field) renderDateCalendar();
   } else if (document.getElementById("adsTable")) {
+    // Реальных изменений нет: дешёвый идемпотентный повторный проход.
     if (typeof applyFormControlVerticalCssVars === "function") {
       applyFormControlVerticalCssVars(document.querySelector(".ads-page"));
     }
