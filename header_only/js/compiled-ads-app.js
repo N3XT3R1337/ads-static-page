@@ -750,14 +750,11 @@
         '<b style="font-weight:400;color:' +
         (C.textPrimary || "#62560E") +
         ';">' +
-        escHtml(t.dataset.text || t.textContent) +
+        escHtml(t.textContent) +
         "</b>";
       t.replaceWith(label.firstChild);
     });
     clone.querySelectorAll(".text-section-text").forEach(function (t) {
-      /* Текст векторизован (SVG вместо текстового узла) — восстанавливаем
-         реальный текст из data-text для буфера обмена. */
-      if (t.dataset.text) t.textContent = t.dataset.text;
       t.setAttribute(
         "style",
         "font-weight:300;color:" + (C.muted || "#4D4343") + ";",
@@ -789,56 +786,32 @@
     tbody.dataset.textCopyBound = "1";
     tbody.addEventListener("copy", function (e) {
       const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
-      const range = sel.getRangeAt(0);
+      if (!sel || sel.isCollapsed) return;
+      const node = sel.anchorNode;
+      const root = node && (node.nodeType === 1 ? node : node.parentElement);
+      const content = root && root.closest(".ads-text-content");
+      if (!content) return;
 
-      /* После векторизации текст ячеек — это SVG <text>/<tspan>, и нативное
-         выделение склеивает строки без пробелов на границах переноса
-         («ЛЕГИОН,ООО», «<ulstyle=»). Источник истины для копирования —
-         сохранённый до векторизации исходный textContent ячейки
-         (data-copyText), идентичный эталону, с целыми пробелами. */
-      const cells = [];
-      tbody.querySelectorAll("td").forEach(function (td) {
-        if (td.dataset.copyText === undefined) return;
-        let hit = false;
-        try {
-          hit = range.intersectsNode(td);
-        } catch (err) {
-          hit = false;
-        }
-        if (hit) cells.push(td);
-      });
-
-      if (!cells.length) {
-        /* запасной путь: ячейка(и) по узлам начала/конца выделения */
-        const tdOf = function (n) {
-          const el = n && (n.nodeType === 1 ? n : n.parentElement);
-          return el && el.closest ? el.closest("td") : null;
-        };
-        [tdOf(sel.anchorNode), tdOf(sel.focusNode)].forEach(function (td) {
-          if (
-            td &&
-            tbody.contains(td) &&
-            td.dataset.copyText !== undefined &&
-            cells.indexOf(td) < 0
-          )
-            cells.push(td);
-        });
-      }
-
-      if (!cells.length) return; // нет данных — оставляем нативное копирование
-
+      const plainEl = content.querySelector(".ads-text-plain");
+      const htmlEl = content.querySelector(".ads-text-html");
       e.preventDefault();
-      const parts = cells.map(function (td) {
-        return td.dataset.copyText;
-      });
-      const text = parts.join("\n");
-      const html = parts
-        .map(function (p) {
-          return "<div>" + escHtml(p) + "</div>";
-        })
-        .join("");
-      setClipboardData(e, html, text);
+
+      if (plainEl) {
+        const text = sel.toString() || plainEl.innerText;
+        const html = buildPlainClipboardHtml(plainEl);
+        setClipboardData(e, html, text);
+        return;
+      }
+      if (htmlEl) {
+        const raw = adTextHtmlSource[htmlEl.dataset.adId] || "";
+        const selected = sel.toString();
+        const full = htmlEl.textContent || "";
+        if (!selected || selected === full.trim()) {
+          setClipboardData(e, raw, raw);
+        } else {
+          setClipboardData(e, selected, selected);
+        }
+      }
     });
   }
 
@@ -1716,9 +1689,6 @@
     applyTableCellWrap();
     applyContactTableCellWrap();
     bindRowInteractions();
-    /* После переноса/раскладки строки уже разбиты на однострочные .ads-cell-line
-       — векторизуем весь текст контента (ТЗ: статичный дизайн). */
-    vectorizeContent();
   }
 
   window.__afterTableCellLayout = afterTableCellLayout;
@@ -2665,9 +2635,6 @@
       if (typeof window.__applyAdsStatic === "function")
         window.__applyAdsStatic();
       applyTableCellWrap(colKey);
-      /* applyTableCellWrap перерисовал текст изменённой колонки в реальный
-         шрифт — повторно векторизуем (vtextCellLine видит сброс по .svg-label). */
-      vectorizeContent();
     }
 
     heads.forEach(function (th) {
@@ -2814,8 +2781,6 @@
         const selected = !!isValue;
         dd.classList.toggle("has-value", selected);
         if (clearBtn) clearBtn.hidden = !selected;
-        /* Перерисовать выбранный текст вектором (ТЗ: статичный дизайн) */
-        vtextRefresh(textEl, {});
       }
 
       function renderMenu() {
@@ -2845,7 +2810,7 @@
           opt.addEventListener("click", function (e) {
             e.stopPropagation();
             const pickedValue = opt.dataset.value;
-            const pickedLabel = (opt.dataset.text || opt.textContent).trim();
+            const pickedLabel = opt.textContent.trim();
             const hasVal = key === "rowsPerPage" ? true : !!pickedValue;
             applyValue(pickedValue, pickedLabel, hasVal);
             close();
@@ -2858,10 +2823,6 @@
         renderMenu();
         dd.classList.add("is-open");
         menu.hidden = false;
-        /* Опции теперь видимы (измеримы) — векторизуем их текст */
-        if (typeof window.__vectorizeDropdownOptions === "function") {
-          window.__vectorizeDropdownOptions(menu);
-        }
       }
       function close() {
         dd.classList.remove("is-open");
@@ -2975,8 +2936,6 @@
     if (el && inp) {
       el.dataset.text = inp.value || "";
       el.textContent = inp.value || "";
-      /* Перерисовать значение даты вектором (ТЗ: статичный дизайн) */
-      vtextRefresh(el, {});
     }
   }
 
@@ -3048,7 +3007,7 @@
         if (e.target.closest && e.target.closest(".ads-vacancy-count")) return;
         if (!needsTruncationTooltip()) return;
         if (!isTruncated(el)) return;
-        const text = vtextNodeText(el);
+        const text = (el.dataset.fullText || el.textContent || "").trim();
         if (!text) return;
         showAdsTip(el, text, { multiline: true });
       });
@@ -3063,7 +3022,7 @@
         if (!isTruncated(td)) return;
         const nested = td.querySelector(targets);
         if (nested && isTruncated(nested)) return;
-        const text = vtextNodeText(td);
+        const text = td.textContent.trim();
         if (!text) return;
         showAdsTip(td, text, { multiline: true });
       });
@@ -3404,434 +3363,6 @@
     });
   }
 
-  /* ====================================================================
-     Векторизация ВСЕГО видимого текста контента и chrome-UI (ТЗ: статичный
-     дизайн). Каждый текстовый узел заменяется inline SVG <text> через
-     renderElementText (vector-режим). Контейнеру выставляется font-size:0
-     (как в шапке через CSS), чтобы строчный бокс задавал именно SVG.
-     Ссылки/кнопки/иконки/бейджи сохраняются: маскируется только листовой
-     текстовый элемент, а не обёртка. renderElementText проставляет data-text
-     и aria-label, поэтому копирование (по иконкам data-copy / data-text) и
-     подсказки продолжают работать. Геометрия не меняется: размеры берутся из
-     фактического рендера (getComputedStyle + измеренная высота бокса), что
-     гарантирует отсутствие визуального сдвига. */
-  const VTEXT_DONE = "vtextDone";
-
-  /* Истинная базовая линия Roboto внутри строки высотой boxH (design px). */
-  function vtextBaselineY(boxH, size) {
-    return Math.round((boxH - 1.17 * size) / 2 + 0.9277 * size);
-  }
-
-  /* Точная идемпотентность: элемент уже векторизован, если его НЕПОСРЕДСТВЕННЫЙ
-     ребёнок — .svg-label. (Нельзя ориентироваться на любой вложенный .svg-label:
-     wrap-движок переинъектирует уже векторизованные дочерние узлы — например
-     счётчик откликов — оставляя рядом сырой текст.) */
-  function vtextHasOwnSvg(el) {
-    return !!el.querySelector(":scope > .svg-label");
-  }
-
-  function vtextIsDone(el) {
-    return vtextHasOwnSvg(el);
-  }
-
-  /* Полный текст узла для подсказок/копирования: после векторизации textContent
-     пуст, поэтому читаем data-fullText / data-text, а если нужно — собираем из
-     data-text вложенных SVG-меток. */
-  function vtextNodeText(el) {
-    if (!el) return "";
-    if (el.dataset && el.dataset.fullText) return el.dataset.fullText.trim();
-    const own = (el.textContent || "").trim();
-    if (own) return own;
-    if (el.dataset && el.dataset.text) return el.dataset.text.trim();
-    const parts = [];
-    el.querySelectorAll("[data-text]").forEach(function (n) {
-      if (n.dataset.text) parts.push(n.dataset.text);
-    });
-    return parts.join(" ").replace(/\s+/g, " ").trim();
-  }
-
-  /* Сброс осевшего inline-стиля/флага, если контент был перерисован (wrap). */
-  function vtextClear(el) {
-    delete el.dataset[VTEXT_DONE];
-    delete el.dataset.svgTextKey;
-    el.style.removeProperty("font-size");
-    el.style.removeProperty("line-height");
-  }
-
-  function vtextMetric(el, scale, fallbackSize, fallbackWeight) {
-    let size = fallbackSize || ADS_WRAP_FONT;
-    let weight = fallbackWeight || ADS_WRAP_WEIGHT;
-    try {
-      const cs = window.getComputedStyle(el);
-      const fs = parseFloat(cs.fontSize);
-      if (Number.isFinite(fs) && fs > 0) size = fs / scale;
-      const fw = parseInt(cs.fontWeight, 10);
-      if (Number.isFinite(fw) && fw > 0) weight = fw;
-    } catch (e) {
-      /* noop */
-    }
-    return { size: size, weight: weight };
-  }
-
-  /* Однострочная векторизация листового текстового элемента. */
-  function vtextSingle(el, opts) {
-    if (!el || !staticAvailable()) return false;
-    if (vtextHasOwnSvg(el)) return true;
-    /* снять осевший inline font-size:0 (контент мог быть перерисован wrap-ом),
-       чтобы корректно измерить реальный текст */
-    el.style.removeProperty("font-size");
-    el.style.removeProperty("line-height");
-    const text = (el.dataset.text || el.textContent || "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (!text) return false;
-    opts = opts || {};
-    const scale = getPageScale() || 1;
-    const m = vtextMetric(el, scale, opts.size, opts.weight);
-    let boxH = opts.height;
-    if (!boxH) {
-      const r = el.getBoundingClientRect();
-      boxH = r.height > 0 ? r.height / scale : Math.round(m.size * 1.45);
-    }
-    const y = opts.y !== undefined ? opts.y : vtextBaselineY(boxH, m.size);
-    el.style.setProperty("font-size", "0", "important");
-    el.style.setProperty("line-height", "0", "important");
-    el.dataset[VTEXT_DONE] = "1";
-    maskEl(el, {
-      size: m.size,
-      weight: m.weight,
-      color: opts.color || "currentColor",
-      y: y,
-      height: boxH,
-      maxW: opts.maxW || 100000,
-      anchor: opts.anchor,
-      textPad: opts.textPad,
-    });
-    return true;
-  }
-
-  /* Реальные визуальные строки так, как их перенёс БРАУЗЕР для живого текста
-     (колонка «текст объявления»: word-break:break-all + white-space:pre-wrap).
-     Идём по символам и группируем по вертикальной позиции (top) каждого глифа.
-     Это воспроизводит перенос 1-в-1 (включая пробелы у границ переноса —
-     pre-wrap оставляет «висящий» пробел в конце строки), поэтому число строк и
-     высота совпадают с эталоном, а wordWrap-эвристика (дающая лишние строки)
-     больше не используется для этой колонки. Возвращает непустой массив. */
-  function extractVisualLines(el) {
-    const full = el.textContent || "";
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
-    const range = document.createRange();
-    const out = [];
-    let line = "";
-    let curTop = null;
-    let node;
-    const EPS = 3; // px, допуск на дрожание baseline в пределах одной строки
-    while ((node = walker.nextNode())) {
-      const t = node.nodeValue;
-      if (!t) continue;
-      for (let i = 0; i < t.length; i++) {
-        range.setStart(node, i);
-        range.setEnd(node, i + 1);
-        const rects = range.getClientRects();
-        if (!rects.length) {
-          line += t[i];
-          continue;
-        }
-        const top = rects[rects.length - 1].top;
-        if (curTop === null) curTop = top;
-        if (top - curTop > EPS) {
-          out.push(line);
-          line = "";
-          curTop = top;
-        }
-        line += t[i];
-      }
-    }
-    if (line.length) out.push(line);
-    return out.length ? out : [full];
-  }
-
-  /* Фактический масштаб design-px (--px) в текущих CSS-единицах (1vw/19.2).
-     getPageScale() берёт clientWidth/1920 (без учёта полосы прокрутки), тогда
-     как SVG отрисовывается через 1vw (с её учётом). Для одной строки разница
-     ничтожна, но в многострочном блоке она копится по строкам и завышает
-     высоту, поэтому высоту прозы считаем по реально измеренному --px. */
-  function getCssPxScale() {
-    /* --px объявлен на .ads-page, поэтому зонд должен жить именно там, иначе
-       переменная не наследуется и calc становится невалидным. */
-    const host =
-      document.querySelector(".ads-page") ||
-      document.getElementById("zoomFrame") ||
-      document.body;
-    const probe = document.createElement("div");
-    probe.style.cssText =
-      "position:absolute;visibility:hidden;pointer-events:none;width:calc(1000 * var(--px));height:0;";
-    host.appendChild(probe);
-    const w = probe.getBoundingClientRect().width;
-    probe.remove();
-    return w > 0 ? w / 1000 : getPageScale() || 1;
-  }
-
-  /* Многострочная векторизация (колонка «текст объявления» — литеральный
-     escaped-HTML, переносится средствами CSS). Высота = число строк (реальный
-     перенос браузера, extractVisualLines) × CSS line-height, в тех же design-px
-     что и у эталона, поэтому высота строки таблицы совпадает (с точностью до
-     общего масштаба --px). */
-  function vtextMultiline(el) {
-    if (!el || !staticAvailable()) return;
-    if (vtextHasOwnSvg(el)) return;
-    /* Пока веб-шрифты не загрузились, перенос строк (а значит и высота) ещё
-       нестабилен. Многострочный блок «замораживает» раскладку в SVG, поэтому
-       до готовности шрифтов оставляем ЖИВОЙ текст (как эталон) — повторный
-       проход после document.fonts.ready векторизует при финальной раскладке. */
-    if (
-      typeof document !== "undefined" &&
-      document.fonts &&
-      document.fonts.status !== "loaded"
-    )
-      return;
-    el.style.removeProperty("font-size");
-    el.style.removeProperty("line-height");
-    const text = (el.dataset.text || el.textContent || "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (!text) return;
-    /* Восстанавливаем ЖИВОЙ текст перед измерением: при ресайзе/зуме
-       invalidateRenderedStaticText() очищает textContent (=""), и без
-       восстановления extractVisualLines прошёлся бы по пустому узлу и схлопнул
-       прозу в одну строку. Кладём текст из data-text, чтобы браузер выполнил
-       реальный перенос, а затем заменяем его на SVG. */
-    const liveNow = (el.textContent || "").replace(/\s+/g, " ").trim();
-    if (liveNow !== text) el.textContent = text;
-    /* масштаб берём по реальному --px (1vw/19.2), а не getPageScale() — иначе
-       высота строк прозы завышается на ~0.7% (полоса прокрутки) и копится. */
-    const scale = getCssPxScale();
-    const m = vtextMetric(el, scale, 0, 0);
-    /* line-height берём из CSS (после снятия inline-переопределения) */
-    let lineHeight = Math.round(m.size * 1.2);
-    let cw = el.clientWidth || el.getBoundingClientRect().width;
-    try {
-      const cs = window.getComputedStyle(el);
-      const lh = parseFloat(cs.lineHeight);
-      if (Number.isFinite(lh) && lh > 0) lineHeight = lh / scale;
-      cw -= (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-    } catch (e) {
-      /* noop */
-    }
-    const contentW = Math.max(40, cw / scale);
-    /* Строки — как их фактически перенёс браузер для живого текста (точное
-       число строк, что и у эталона). */
-    const lines = extractVisualLines(el);
-    /* Высота = число_строк × CSS line-height (та же формула, что даёт высоту
-       «живого» блока у эталона): в design-px идентична эталону, поэтому высота
-       строки таблицы совпадает (с точностью до общего масштаба --px). */
-    const totalH = Math.max(lineHeight, lines.length * lineHeight);
-    const width =
-      typeof getMeasuredLineWidth === "function"
-        ? getMeasuredLineWidth(lines, m.size, m.weight, contentW)
-        : contentW;
-    el.style.setProperty("font-size", "0", "important");
-    el.style.setProperty("line-height", "0", "important");
-    el.dataset[VTEXT_DONE] = "1";
-    renderElementText(el, {
-      text: text,
-      lines: lines,
-      size: m.size,
-      width: width,
-      height: totalH,
-      y: vtextBaselineY(lineHeight, m.size),
-      lineHeight: lineHeight,
-      weight: m.weight,
-      color: "currentColor",
-      anchor: "start",
-    });
-  }
-
-  /* Перерисовка постоянного chrome-элемента, текст которого меняется на месте
-     (выпадающие списки, даты, счётчик): снимаем inline font-size:0 → элемент
-     снова с реальным текстом → корректно измеряем → векторизуем заново. */
-  function vtextRefresh(el, opts) {
-    if (!el) return;
-    vtextClear(el);
-    vtextAuto(el, opts);
-  }
-
-  /* Авто-выбор: одно- или многострочный режим по измеренной высоте бокса. */
-  function vtextAuto(el, opts) {
-    if (!el || !staticAvailable()) return;
-    if (vtextIsDone(el)) return;
-    const scale = getPageScale() || 1;
-    const m = vtextMetric(el, scale, (opts && opts.size) || 0, 0);
-    const r = el.getBoundingClientRect();
-    const boxH = r.height > 0 ? r.height / scale : m.size * 1.4;
-    if (boxH > m.size * 1.75) vtextMultiline(el);
-    else vtextSingle(el, opts || {});
-  }
-
-  /* Узлы, которые НЕ являются шрифтовым текстом — иконки/кнопки/маркеры. */
-  function vtextSkip(node) {
-    return !!(
-      node.matches &&
-      node.matches(
-        "img, svg, .ads-copy-ico, .ads-resume-ico, .text-marker, .ads-radio-dot, .ads-dropdown-arrow, .ads-dropdown-clear",
-      )
-    );
-  }
-
-  /* Обход смешанного содержимого строки: текстовые узлы оборачиваем в span и
-     векторизуем; листовые элементы (ссылки/<b>/суффиксы/счётчики/бейдж)
-     векторизуем по месту, сохраняя сам элемент (href/классы/обработчики). */
-  function vtextWalk(parent, lineBoxH) {
-    Array.prototype.slice.call(parent.childNodes).forEach(function (node) {
-      if (node.nodeType === 3) {
-        if (!node.nodeValue || !node.nodeValue.trim()) return;
-        const span = document.createElement("span");
-        span.className = "ads-vtext";
-        parent.insertBefore(span, node);
-        span.appendChild(node);
-        vtextSingle(span, { height: lineBoxH });
-      } else if (node.nodeType === 1) {
-        if (node.classList && node.classList.contains("svg-label")) return;
-        if (vtextHasOwnSvg(node)) return; // лист уже векторизован
-        if (vtextSkip(node)) return;
-        if (node.matches(".ads-status-badge")) {
-          vtextSingle(node, {});
-          return;
-        }
-        if (node.children && node.children.length) {
-          vtextWalk(node, lineBoxH);
-        } else {
-          vtextSingle(node, { height: lineBoxH });
-        }
-      }
-    });
-  }
-
-  /* Структурные дочерние элементы строки, которые надо сохранять как
-     отдельные узлы (ссылки/<b>/суффиксы/счётчики/бейдж). Наличие любого из них
-     => режим обхода (vtextWalk), иначе вся строка — один текст. */
-  const VTEXT_STRUCT_SEL =
-    "a, button, b, strong, .ads-vacancy-count, .ads-source-suffix, .ads-company-form, .ads-status-badge, .ads-copy-ico, .ads-resume-ico, img";
-
-  /* Векторизация одной строки-ячейки .ads-cell-line. Идемпотентна на уровне
-     листьев: безопасно повторно вызывать после перерисовок wrap-движка. */
-  function vtextCellLine(line) {
-    if (!line) return;
-    const hasStructure = line.querySelector(VTEXT_STRUCT_SEL);
-    if (!hasStructure) {
-      if (vtextHasOwnSvg(line)) return;
-      const scale = getPageScale() || 1;
-      const r = line.getBoundingClientRect();
-      const boxH = r.height > 0 ? r.height / scale : 29;
-      vtextSingle(line, { height: boxH });
-      return;
-    }
-    /* снять осевший inline font-size:0, чтобы измерить реальную высоту строки */
-    line.style.removeProperty("font-size");
-    line.style.removeProperty("line-height");
-    const scale = getPageScale() || 1;
-    const r = line.getBoundingClientRect();
-    const boxH = r.height > 0 ? r.height / scale : 29;
-    vtextWalk(line, boxH);
-    /* гасим строчный бокс контейнера, чтобы остаточные пробелы между SVG не
-       занимали место реальным шрифтом */
-    line.style.setProperty("font-size", "0", "important");
-    line.style.setProperty("line-height", "0", "important");
-  }
-
-  /* Векторизация контента таблицы + динамического chrome (счётчик, пагинация).
-     Вызывается после раскладки/переноса (afterTableCellLayout) и из
-     applyAdsStatic (resize/zoom). Идемпотентна. */
-  function vectorizeContent() {
-    if (!staticAvailable()) return;
-    const tbody = document.getElementById("adsTableBody");
-    if (tbody) {
-      /* До векторизации фиксируем исходный textContent каждой ячейки данных
-         (после переноса строк, но до подмены текста на SVG) — это и есть текст
-         для буфера обмена (ТЗ п.2/п.9). Берётся ровно тот текст, что у эталона,
-         поэтому копирование сохраняет пробелы на границах переноса. */
-      tbody.querySelectorAll("td").forEach(function (td) {
-        if (td.dataset.copyText === undefined) {
-          const t = td.textContent || "";
-          if (t.trim()) td.dataset.copyText = t;
-        }
-      });
-      tbody.querySelectorAll(".ads-cell-line").forEach(vtextCellLine);
-      tbody.querySelectorAll(".ads-text-html").forEach(vtextMultiline);
-      tbody.querySelectorAll(".ads-text-plain").forEach(function (plain) {
-        if (!plain.dataset.text) {
-          plain.dataset.text = (plain.textContent || "")
-            .replace(/\s+/g, " ")
-            .trim();
-        }
-        plain
-          .querySelectorAll(".text-section-title, .text-section-text")
-          .forEach(function (leaf) {
-            vtextSingle(leaf, {});
-          });
-      });
-    }
-    const countNum = document.getElementById("adsCountNum");
-    if (countNum) vtextRefresh(countNum, {});
-    const pag = document.getElementById("pagination");
-    if (pag) {
-      pag.querySelectorAll("button").forEach(function (b) {
-        vtextSingle(b, {});
-      });
-    }
-  }
-
-  /* Статический chrome-UI (метки, кнопки, выпадающие списки, даты). */
-  function vectorizeChrome() {
-    if (!staticAvailable()) return;
-    document
-      .querySelectorAll(
-        ".ads-radio-text, .ads-check-label, .ads-date-label, .ads-count-label, .ads-delete-text, .ads-export-text, .ads-export-xml",
-      )
-      .forEach(function (el) {
-        vtextAuto(el, {});
-      });
-    document.querySelectorAll(".ads-dropdown-text").forEach(function (el) {
-      vtextRefresh(el, {});
-    });
-    document.querySelectorAll(".ads-date-value").forEach(function (el) {
-      vtextRefresh(el, {});
-    });
-  }
-
-  /* Заголовки колонок: векторизуем листовые текстовые фрагменты — каждую
-     .ads-th-text-line (перенесённая строка), .ads-th-text-last (последняя
-     строка у сортируемых) и .ads-th-text без вложенных строк (одна строка).
-     Цвет/насыщенность сохраняются (vtextSingle берёт computed style + fill
-     currentColor наследует inline-цвет заголовка), многострочная раскладка
-     задаётся существующими .ads-th-line. Вызывается после maskTableHeaderText,
-     который заново строит строки реальным текстом → идемпотентно. */
-  function vectorizeHeaders() {
-    if (!staticAvailable()) return;
-    document.querySelectorAll(".ads-th-text").forEach(function (el) {
-      const lineEls = el.querySelectorAll(":scope > .ads-th-text-line");
-      if (lineEls.length) {
-        lineEls.forEach(function (ln) {
-          vtextSingle(ln, {});
-        });
-      } else {
-        vtextSingle(el, {});
-      }
-    });
-    document.querySelectorAll(".ads-th-text-last").forEach(function (el) {
-      vtextSingle(el, {});
-    });
-  }
-
-  /* Векторизация опций раскрытого выпадающего списка (видимы → измеримы). */
-  function vectorizeDropdownOptions(menu) {
-    if (!menu || !staticAvailable()) return;
-    menu.querySelectorAll(".ads-dropdown-option").forEach(function (opt) {
-      vtextSingle(opt, {});
-    });
-  }
-  window.__vectorizeDropdownOptions = vectorizeDropdownOptions;
-
   function applyAdsStatic() {
     applyLegendColors();
     document.querySelectorAll(".ads-th-text").forEach(maskTableHeaderText);
@@ -3862,10 +3393,6 @@
         lineBandCenter: true,
       });
     });
-    /* Векторизуем весь остальной видимый текст: заголовки + chrome-UI + контент */
-    vectorizeHeaders();
-    vectorizeChrome();
-    vectorizeContent();
   }
 
   window.__applyAdsStatic = applyAdsStatic;
@@ -3890,11 +3417,15 @@
   }
 
   function syncDesignViewportUnit() {
-    /* Статичный дизайн: --fvw больше НЕ пишется из JS. Геометрия — чистый vw
-       (CSS: `--px: calc(1vw / 19.2)` и `var(--fvw, 1vw)` с литеральным
-       фолбэком), поэтому Ctrl+/-, Firefox «Только текст» и Windows DPI
-       масштабируются нативно без сдвигов. Функция оставлена как no-op, чтобы
-       внешние вызовы (script.js, resize-хендлеры) не падали. */
+    const browserZoom =
+      typeof window.getBrowserZoomScale === "function"
+        ? window.getBrowserZoomScale()
+        : 1;
+    const w = document.documentElement.clientWidth || window.innerWidth || 1920;
+    document.documentElement.style.setProperty(
+      "--fvw",
+      (w * browserZoom) / 100 + "px",
+    );
   }
 
   window.syncDesignViewportUnit = syncDesignViewportUnit;
@@ -3956,24 +3487,6 @@
 
     if (typeof renderStaticText === "function") renderStaticText();
     requestAnimationFrame(applyAdsStatic);
-
-    /* Повторная векторизация после загрузки веб-шрифтов: первый проход может
-       пройти до готовности шрифтов/устаканивания раскладки. Живой эталон сам
-       переносит текст по мере загрузки шрифтов, а векторизация «замораживает»
-       раскладку — поэтому, когда шрифты готовы, перерисовываем таблицу и
-       заново векторизуем весь статический текст при финальной раскладке. */
-    if (
-      document.fonts &&
-      document.fonts.ready &&
-      typeof document.fonts.ready.then === "function"
-    ) {
-      document.fonts.ready.then(function () {
-        requestAnimationFrame(function () {
-          renderTable();
-          requestAnimationFrame(applyAdsStatic);
-        });
-      });
-    }
   }
 
   document.addEventListener("DOMContentLoaded", function () {

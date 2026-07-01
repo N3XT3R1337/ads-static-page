@@ -278,7 +278,34 @@ function getLayoutViewportWidth() {
   return raw * getBrowserZoomScale();
 }
 
-/* REMOVED: applyBrowserZoomNeutralizer function. This is dead code — getBrowserZoomScale always returns 1, so the function never sets frame.style.zoom. All callers removed. */
+function applyBrowserZoomNeutralizer() {
+  const frame = document.getElementById("zoomFrame");
+  const browserZoom = getBrowserZoomScale();
+  const root = document.documentElement;
+
+  if (!frame) return;
+
+  if (Math.abs(browserZoom - 1) < 0.008) {
+    frame.style.removeProperty("zoom");
+    frame.style.removeProperty("transform");
+    frame.style.removeProperty("width");
+    frame.style.removeProperty("min-height");
+    root.classList.remove("is-browser-zoom-neutralized");
+    root.style.removeProperty("--browser-zoom");
+    root.style.removeProperty("--browser-zoom-inv");
+    captureZoomLayoutReference(true);
+    return;
+  }
+
+  const inv = (1 / browserZoom).toFixed(6);
+  frame.style.zoom = inv;
+  frame.style.removeProperty("transform");
+  frame.style.removeProperty("width");
+  frame.style.removeProperty("min-height");
+  root.classList.add("is-browser-zoom-neutralized");
+  root.style.setProperty("--browser-zoom", browserZoom.toFixed(6));
+  root.style.setProperty("--browser-zoom-inv", inv);
+}
 
 function getCurrentPageScale() {
   const value = parseFloat(
@@ -289,7 +316,19 @@ function getCurrentPageScale() {
     : getLayoutViewportWidth() / DESIGN_VIEWPORT_WIDTH;
 }
 
-/* REMOVED: getDevicePixelScale function. This is dead code — only called by isNormalBrowserZoomActive which is also dead (never called). */
+function getDevicePixelScale() {
+  const deviceScale =
+    Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+      ? window.devicePixelRatio
+      : 1;
+  const visualScale =
+    window.visualViewport &&
+    Number.isFinite(window.visualViewport.scale) &&
+    window.visualViewport.scale > 0
+      ? window.visualViewport.scale
+      : 1;
+  return Math.max(1, deviceScale * visualScale);
+}
 
 const DEFAULT_DATE_FROM = "12.05.2023";
 
@@ -1090,7 +1129,7 @@ function splitTextIntoLines(text, maxChars) {
 const bitmapTextMaskCache = new Map();
 let bitmapTextMaskCounter = 0;
 let bitmapTextFontVersion = 0;
-let textRenderMode = "vector";
+let textRenderMode = "bitmap";
 let textRenderModeVersion = 0;
 let viewportTextVersion = 0;
 let lastViewportTextSignature = "";
@@ -1144,7 +1183,11 @@ function getNormalBrowserZoomRatio() {
   return DESIGN_VIEWPORT_WIDTH / raw;
 }
 
-/* REMOVED: isNormalBrowserZoomActive function. This is dead code — never called anywhere. Depends on removed getDevicePixelScale. */
+function isNormalBrowserZoomActive() {
+  const ratio = getNormalBrowserZoomRatio();
+  const currentScale = getDevicePixelScale();
+  return Math.abs(ratio - 1) > 0.015 || currentScale >= 3;
+}
 
 function getBitmapTextScale() {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -1291,6 +1334,7 @@ function applyFormControlVerticalCssVars(root) {
 window.getFormControlVerticalLayout = getFormControlVerticalLayout;
 window.applyFormControlVerticalCssVars = applyFormControlVerticalCssVars;
 window.getBrowserZoomScale = getBrowserZoomScale;
+window.applyBrowserZoomNeutralizer = applyBrowserZoomNeutralizer;
 window.markViewportChanging = markViewportChanging;
 window.getFormControlSearchMode = function (key) {
   return key === "phone" || key === "salary" ? "cap" : "lowercase";
@@ -1899,7 +1943,7 @@ function updateFilePathCaret(input, maxTextWidthOverride) {
 
 function pxToVw(px) {
   return (
-    "calc(var(--dpx, calc(1vw / 19.2)) * " +
+    "calc(var(--dpx) * " +
     Number(px)
       .toFixed(5)
       .replace(/\.?0+$/, "") +
@@ -1974,7 +2018,7 @@ function getSvgTextZoomFactor() {
 }
 
 function updateSvgTextZoomCompensation() {
-  const nextMode = "vector";
+  const nextMode = "bitmap";
   const changed = nextMode !== textRenderMode;
 
   if (changed) {
@@ -1999,6 +2043,8 @@ function updateZoomAwareLines() {
   const dotStep = dotSize + zoomSafeLine * underlineScreenGapPx;
   const checkboxFillLine = pageScale * 6;
   const nextVars = {
+    "--page-scale": pageScale.toFixed(6),
+    "--dpx": pageScale.toFixed(6) + "px",
     "--ui-half-line": (pageScale * 0.5).toFixed(6) + "px",
     "--ui-hairline": pageScale.toFixed(6) + "px",
     "--ui-control-line": (pageScale * 0.5).toFixed(6) + "px",
@@ -2108,6 +2154,7 @@ function syncViewportMetrics() {
   }
 
   captureZoomLayoutReference(false);
+  applyBrowserZoomNeutralizer();
 
   if (typeof window.syncDesignViewportUnit === "function") {
     window.syncDesignViewportUnit();
@@ -2117,36 +2164,19 @@ function syncViewportMetrics() {
   const viewportChanged = viewportSignature !== lastViewportTextSignature;
   if (viewportChanged) {
     lastViewportTextSignature = viewportSignature;
-    // НЕ бампим viewportTextVersion. В чистом векторном (SVG) режиме vw-размерный
-    // текст масштабируется силами CSS, поэтому ключ рендера НЕ должен зависеть от
-    // вьюпорта — иначе зум/resize инвалидировал бы все ключи и форсировал полную
-    // ре-векторизацию (лаг 1-2 c). Версия нужна была только растровому режиму.
+    viewportTextVersion += 1;
   }
 
   const textRenderModeChanged = updateZoomAwareLines();
+  const needStaticRefresh = textRenderModeChanged || viewportChanged;
 
-  if (textRenderModeChanged) {
-    // Текст-движок переключился (vector<->bitmap): нужна полная перерисовка.
+  if (needStaticRefresh) {
+    if (viewportChanged && !textRenderModeChanged) {
+      invalidateRenderedStaticText(document);
+    }
     renderStaticText();
     if (dateCalendarState.field) renderDateCalendar();
-  } else if (viewportChanged) {
-    // Чистое изменение вьюпорта (зум/resize) в векторном режиме: уже
-    // отрисованный vw-размерный SVG-текст масштабируется силами CSS, поэтому
-    // ре-векторизация НЕ нужна. Раньше здесь делался
-    // invalidateRenderedStaticText(document)+renderStaticText(), что стирало ~727
-    // SVG-меток и перестраивало их с нуля (лаг 1-2 c и моргание при быстром
-    // зуме). Обновляем только реально зависящие от вьюпорта мелочи; счётчик
-    // строчных боксов форм-контролов считается в design-px (зум-инвариантен),
-    // но дёшев и идемпотентен.
-    if (
-      document.getElementById("adsTable") &&
-      typeof applyFormControlVerticalCssVars === "function"
-    ) {
-      applyFormControlVerticalCssVars(document.querySelector(".ads-page"));
-    }
-    if (dateCalendarState.field) renderDateCalendar();
   } else if (document.getElementById("adsTable")) {
-    // Реальных изменений нет: дешёвый идемпотентный повторный проход.
     if (typeof applyFormControlVerticalCssVars === "function") {
       applyFormControlVerticalCssVars(document.querySelector(".ads-page"));
     }
@@ -7203,6 +7233,7 @@ function bindBitmapTextFontRefresh() {
 
 document.addEventListener("DOMContentLoaded", function () {
   captureZoomLayoutReference(true);
+  applyBrowserZoomNeutralizer();
   if (typeof window.syncDesignViewportUnit === "function") {
     window.syncDesignViewportUnit();
   }
