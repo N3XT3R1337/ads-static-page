@@ -6938,6 +6938,12 @@ function hideTooltip(tooltip) {
 
 function hideAllTooltips() {
   document.querySelectorAll(".tooltip.is-visible").forEach(hideTooltip);
+  /* Подсказки таблицы (.ads-tip) живут в другом модуле (compiled-ads-app.js) и
+     при зуме не снимались — из-за этого висящая подсказка «выходила» и оставалась
+     на экране не на месте. Убираем и их. */
+  document.querySelectorAll(".ads-tip").forEach(function (t) {
+    t.remove();
+  });
 }
 
 function createTextTooltip(container, className) {

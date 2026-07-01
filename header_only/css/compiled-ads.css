@@ -1955,6 +1955,10 @@ a.ads-fio-link:hover {
   display: block;
   width: calc(21 * var(--px));
   height: calc(20 * var(--px));
+  /* Пути иконки лежат вплотную к границам viewBox (y=0 и y≈20). SVG-вьюпорт по
+     умолчанию режет всё за границей, поэтому при дробном зуме крайние штрихи
+     сверху/снизу подрезались. overflow:visible даёт им прорисоваться целиком. */
+  overflow: visible;
   pointer-events: none;
   transition:
     transform 0.12s ease,
@@ -2174,7 +2178,9 @@ html:has(.ads-page)::-webkit-scrollbar-thumb {
 }
 body:has(.ads-page) {
   overflow-x: hidden !important;
-  overflow-y: scroll !important;
+  /* Скролл только на html (полоса одна). Раньше overflow-y:scroll стоял и на
+     html, и на body — Firefox рисовал ДВЕ полосы. */
+  overflow-y: visible;
   min-height: 100%;
 }
 body:has(.ads-page) #zoomFrame {
