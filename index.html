@@ -264,5 +264,41 @@
     <script src="js/data/select-options.js"></script>
     <script src="js/script.js?v=332"></script>
     <script src="js/compiled-ads-app.js?v=176"></script>
+    <script>
+      /* Якорь прокрутки при зуме: страница на vw при зуме меняет высоту в CSS-px,
+         из-за чего браузер сдвигает прокрученную страницу вверх/вниз. Сохраняем
+         долю прокрутки и восстанавливаем её после зума, чтобы контент оставался
+         на месте. */
+      (function () {
+        var anchorFrac = 0;
+        var lastResize = 0;
+        function range() {
+          var de = document.documentElement;
+          return Math.max(1, de.scrollHeight - de.clientHeight);
+        }
+        window.addEventListener(
+          "scroll",
+          function () {
+            if (Date.now() - lastResize < 400) return;
+            anchorFrac =
+              (window.scrollY || document.documentElement.scrollTop || 0) /
+              range();
+          },
+          { passive: true }
+        );
+        function restore() {
+          window.scrollTo(0, anchorFrac * range());
+        }
+        function onResize() {
+          lastResize = Date.now();
+          restore();
+          requestAnimationFrame(restore);
+        }
+        window.addEventListener("resize", onResize);
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener("resize", onResize);
+        }
+      })();
+    </script>
   </body>
 </html>
