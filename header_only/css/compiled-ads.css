@@ -1223,9 +1223,27 @@ body.ads-col-resizing * {
 
 /* Строка быстрого поиска */
 .ads-table thead .th-search {
+  position: relative;
   height: calc(100 * var(--px));
   padding: 0;
   background: #fff;
+  overflow: hidden;
+}
+/* Поля поиска выводим из потока: иначе высота ячейки =
+   max(round(100·--px), round(50·--px)+round(50·--px)), и два независимых
+   округления по 50 гуляли ±2px на дробном зуме, толкая всё тело таблицы
+   вверх/вниз. В absolute высота строки-шапки = одно округление round(100·--px). */
+.ads-table thead .th-search .ads-search-field {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(50 * var(--px));
+}
+.ads-table thead .th-search .ads-search-field:nth-child(1) {
+  top: 0;
+}
+.ads-table thead .th-search .ads-search-field:nth-child(2) {
+  top: calc(50 * var(--px));
 }
 .ads-search-field {
   position: relative;
