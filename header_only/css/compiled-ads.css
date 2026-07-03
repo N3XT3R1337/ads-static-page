@@ -1159,9 +1159,7 @@ body.ads-col-resizing * {
   line-height: calc(29 * var(--px));
 }
 .ads-th-text .svg-label {
-  /* Заказчик попросил векторизовать шапки: показываем SVG-подпись (раньше было
-     display:none для HTML-подхода). HTML-двойник скрыт font-size:0 из движка. */
-  display: block !important;
+  display: none !important;
 }
 /* col-vacancy: выравнивание заголовков с соседними колонками */
 .ads-table th.col-vacancy .ads-th-line:nth-child(1) .ads-th-last-row {
