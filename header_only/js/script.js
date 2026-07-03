@@ -1129,7 +1129,7 @@ function splitTextIntoLines(text, maxChars) {
 const bitmapTextMaskCache = new Map();
 let bitmapTextMaskCounter = 0;
 let bitmapTextFontVersion = 0;
-let textRenderMode = "bitmap";
+let textRenderMode = "vector";
 let textRenderModeVersion = 0;
 let viewportTextVersion = 0;
 let lastViewportTextSignature = "";
@@ -1942,8 +1942,13 @@ function updateFilePathCaret(input, maxTextWidthOverride) {
 }
 
 function pxToVw(px) {
+  /* Чистый vw (база 1920px = 100vw, 1px = 1vw/19.2). Раньше было
+     calc(var(--dpx) * px), но --dpx пишется из JS (clientWidth/1920) и
+     пересчитывается асинхронно после зума — из-за этого SVG-текст, сайзенный
+     через pxToVw, дёргался (та же болезнь, что у конкурента). Чистый vw браузер
+     масштабирует нативно и мгновенно, значение при этом идентичное. */
   return (
-    "calc(var(--dpx) * " +
+    "calc(1vw / 19.2 * " +
     Number(px)
       .toFixed(5)
       .replace(/\.?0+$/, "") +
@@ -2018,7 +2023,7 @@ function getSvgTextZoomFactor() {
 }
 
 function updateSvgTextZoomCompensation() {
-  const nextMode = "bitmap";
+  const nextMode = "vector";
   const changed = nextMode !== textRenderMode;
 
   if (changed) {
@@ -2154,7 +2159,6 @@ function syncViewportMetrics() {
   }
 
   captureZoomLayoutReference(false);
-  applyBrowserZoomNeutralizer();
 
   if (typeof window.syncDesignViewportUnit === "function") {
     window.syncDesignViewportUnit();
@@ -2164,19 +2168,32 @@ function syncViewportMetrics() {
   const viewportChanged = viewportSignature !== lastViewportTextSignature;
   if (viewportChanged) {
     lastViewportTextSignature = viewportSignature;
-    viewportTextVersion += 1;
+    // НЕ бампим viewportTextVersion. В чистом векторном (SVG) режиме vw-размерный
+    // текст масштабируется силами CSS, поэтому ключ рендера НЕ должен зависеть от
+    // вьюпорта — иначе зум/resize инвалидировал бы все ключи и форсировал полную
+    // ре-векторизацию (лаг 1-2 c). Версия нужна была только растровому режиму.
   }
 
   const textRenderModeChanged = updateZoomAwareLines();
-  const needStaticRefresh = textRenderModeChanged || viewportChanged;
 
-  if (needStaticRefresh) {
-    if (viewportChanged && !textRenderModeChanged) {
-      invalidateRenderedStaticText(document);
-    }
+  if (textRenderModeChanged) {
+    // Текст-движок переключился (vector<->bitmap): нужна полная перерисовка.
     renderStaticText();
     if (dateCalendarState.field) renderDateCalendar();
+  } else if (viewportChanged) {
+    // Чистое изменение вьюпорта (зум/resize) в векторном режиме: уже
+    // отрисованный vw-размерный SVG-текст масштабируется силами CSS, поэтому
+    // ре-векторизация НЕ нужна. Обновляем только реально зависящие от вьюпорта
+    // мелочи (счётчик строчных боксов форм-контролов дёшев и идемпотентен).
+    if (
+      document.getElementById("adsTable") &&
+      typeof applyFormControlVerticalCssVars === "function"
+    ) {
+      applyFormControlVerticalCssVars(document.querySelector(".ads-page"));
+    }
+    if (dateCalendarState.field) renderDateCalendar();
   } else if (document.getElementById("adsTable")) {
+    // Реальных изменений нет: дешёвый идемпотентный повторный проход.
     if (typeof applyFormControlVerticalCssVars === "function") {
       applyFormControlVerticalCssVars(document.querySelector(".ads-page"));
     }
